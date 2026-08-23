@@ -1,0 +1,230 @@
+;===============================================================================
+; SUPER FX (GSU) 3D ICOSAHEDRON TECH DEMO — Wireframe Renderer
+;===============================================================================
+; Coprocessor: Super FX GSU-2 / GSU-1 (test-compatible with GSU-1)
+; Mode: 4bpp bitmap framebuffer @ 128x128 (8KB) + 16KB DMA full frame
+; Feature: Bresenham line drawing (all 8 octants) via PLOT instruction
+; Model: Icosahedron — 12 vertices, 30 edges (more complex than cube)
+; Rotation: Y + X axis, 256-entry sine table (65816 side)
+; Performance target: 60 FPS on Mesen2 / bsnes / luna
+;
+; Memory map:
+;   SRAM $70:4000 = edge data (30 edges * 4 bytes = 120 bytes)
+;   SRAM $70:4100 = pointer save (4 bytes)
+;   WRAM = GSU execution / framebuffer at $6000 (setup by loader)
+;
+; IMPORTANT — The SNES CPU CANNOT access ROM while GSU owns bus (RON=1).
+; All GSU launch/poll code runs from WRAM stub (see loader.asm).
+;===============================================================================
+
+.include "memmap_gsu.inc"
+
+.BANK 0 SLOT 0
+.ORG 0
+
+.EQU EDGE_DATA  $4000
+.EQU PTR_SAVE   $4100
+.EQU NUM_EDGES  30
+
+gsu_start:
+    ; Select SRAM bank $70 (GSU can access SRAM via RAMB)
+    IBT R0, #$70
+    RAMB
+
+    ; Clear framebuffer (8KB = $2000 words @ 16-bit)
+    IWT R0, #$0000
+    MOVE R1, R8         ; R8 = framebuffer base (set by loader / default $6000?)
+    IWT R4, #4096       ; 4096 words = 8KB
+    CACHE
+_clear:
+    STW (R1)
+    INC R1
+    INC R1
+    DEC R4
+    BNE _clear
+    NOP
+
+    ; Set CMODE (color mode) — 4bpp, default colors
+    IBT R0, #$00
+    CMODE
+
+    ; Init SRAM pointer for edge list
+    IWT R0, #EDGE_DATA
+    IWT R6, #PTR_SAVE
+    STW (R6)
+
+    ; Edge loop via LOOP (R12/R13)
+    IWT R12, #NUM_EDGES
+    MOVE R13, R15
+
+    CACHE
+
+_next_edge:
+    ; Load pointer from SRAM $4100
+    IWT R6, #PTR_SAVE
+    LDW (R6)
+    NOP
+    MOVE R6, R0
+
+    ; Read x0 (byte)
+    LDB (R6)
+    NOP
+    MOVE R1, R0
+    INC R6
+    NOP
+
+    ; Read y0
+    LDB (R6)
+    NOP
+    MOVE R2, R0
+    INC R6
+    NOP
+
+    ; Read x1
+    LDB (R6)
+    NOP
+    MOVE R3, R0
+    INC R6
+    NOP
+
+    ; Read y1
+    LDB (R6)
+    NOP
+    MOVE R4, R0
+    INC R6
+    NOP
+
+    ; Save updated pointer back to SRAM
+    MOVE R0, R6
+    IWT R6, #PTR_SAVE
+    STW (R6)
+
+    ; === Bresenham line setup ===
+    ; dx = abs(x1 - x0), sx = sign(x1 - x0)
+    MOVE R0, R3
+    SUB R1
+    NOP
+    BPL _dx_pos
+    NOP
+    NOT
+    NOP
+    INC R0
+    NOP
+    IWT R9, #$FFFF      ; sx = -1
+    BRA _dx_done
+    NOP
+_dx_pos:
+    IWT R9, #$0001      ; sx = +1
+_dx_done:
+    MOVE R7, R0         ; R7 = dx (positive)
+
+    ; dy = -abs(y1 - y0), sy = sign(y1 - y0)
+    MOVE R0, R4
+    SUB R2
+    NOP
+    BPL _dy_pos
+    NOP
+    ; Negative case: abs = NOT+INC, dy = -abs = original (negative) -> reload and negate
+    NOT
+    NOP
+    INC R0
+    NOP
+    ; Now R0 = abs. Negate for dy.
+    NOT
+    NOP
+    INC R0
+    NOP
+    IWT R10, #$FFFF     ; sy = -1
+    BRA _dy_done
+    NOP
+_dy_pos:
+    IWT R10, #$0001     ; sy = +1
+    ; R0 = y1-y0 (positive). dy = -abs = negate.
+    NOT
+    NOP
+    INC R0
+    NOP
+_dy_done:
+    MOVE R8, R0         ; R8 = dy (negative or zero)
+
+    ; err = dx + dy
+    MOVE R0, R7
+    ADD R8
+    NOP
+    MOVE R5, R0         ; R5 = err
+
+    ; === Pixel loop ===
+    IBT R0, #$0F        ; Color $0F (bright white) for wireframe
+    COLOR
+
+_bres:
+    PLOT                ; Draw at (R1, R2)
+    DEC R1              ; Undo PLOT auto-increment (we manage coords manually)
+    NOP
+
+    ; Done? x0==x1 && y0==y1
+    MOVE R0, R1
+    SUB R3
+    NOP
+    BNE _bres_cont
+    NOP
+    MOVE R0, R2
+    SUB R4
+    NOP
+    BEQ _bres_done
+    NOP
+
+_bres_cont:
+    ; e2 = 2 * err
+    MOVE R0, R5
+    ADD R5
+    NOP
+    MOVE R6, R0         ; R6 = e2
+
+    ; If e2 >= dy: err += dy, x += sx
+    SUB R8              ; e2 - dy (dy is negative, so this is e2 + |dy|)
+    NOP
+    BMI _skip_x
+    NOP
+    MOVE R0, R5
+    ADD R8
+    NOP
+    MOVE R5, R0
+    MOVE R0, R1
+    ADD R9
+    NOP
+    MOVE R1, R0
+_skip_x:
+
+    ; If e2 <= dx: err += dx, y += sy
+    MOVE R0, R7
+    SUB R6              ; dx - e2
+    NOP
+    BMI _skip_y
+    NOP
+    MOVE R0, R5
+    ADD R7
+    NOP
+    MOVE R5, R0
+    MOVE R0, R2
+    ADD R10
+    NOP
+    MOVE R2, R0
+_skip_y:
+
+    BRA _bres
+    NOP
+
+_bres_done:
+    IBT R1, #$00
+    RPIX                ; Reset pixel mode (optional cleanup)
+
+    LOOP                ; Decrement R12, jump to _next_edge if non-zero
+    NOP
+
+    ; Halt GSU — return control to SNES CPU (WRAM stub will poll GO bit)
+    NOP
+    NOP
+    STOP
+    NOP
+    NOP                 ; Required dummy after STOP
