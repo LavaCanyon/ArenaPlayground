@@ -1,0 +1,7 @@
+/.tools/
+/build/
+/generated/
+*.o
+*.map
+*.sym
+*.srm
