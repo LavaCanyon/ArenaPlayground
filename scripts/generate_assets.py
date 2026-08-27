@@ -170,6 +170,71 @@ def encode_model(vertices: list[tuple[int, int, int]], edges: list[tuple[int, in
     return bytes(out)
 
 
+def load_obj_wireframe(
+    path: Path, target_radius: float = 48.0
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]]]:
+    """Load OBJ vertices and visible face/line boundaries for the GSU renderer.
+
+    OBJ's conventional Y-up coordinates become screen-friendly (X, -Y, Z),
+    then the centered mesh is uniformly normalized and signed-byte quantized.
+    """
+    source_vertices: list[tuple[float, float, float]] = []
+    edges: set[tuple[int, int]] = set()
+
+    def vertex_index(token: str) -> int:
+        raw = int(token.split("/", 1)[0])
+        index = raw - 1 if raw > 0 else len(source_vertices) + raw
+        if not 0 <= index < len(source_vertices):
+            raise ValueError(f"{path}: vertex index {raw} is out of range")
+        return index
+
+    for line_number, raw_line in enumerate(path.read_text().splitlines(), 1):
+        fields = raw_line.strip().split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        if fields[0] == "v":
+            if len(fields) < 4:
+                raise ValueError(f"{path}:{line_number}: malformed vertex")
+            source_vertices.append(tuple(float(value) for value in fields[1:4]))
+        elif fields[0] in {"f", "l"}:
+            indices = [vertex_index(token) for token in fields[1:]]
+            if len(indices) < 2:
+                raise ValueError(f"{path}:{line_number}: malformed {fields[0]} record")
+            if fields[0] == "f":
+                pairs = zip(indices, indices[1:] + indices[:1])
+            else:
+                pairs = zip(indices, indices[1:])
+            for first, second in pairs:
+                if first != second:
+                    edges.add(tuple(sorted((first, second))))
+
+    if not source_vertices:
+        raise ValueError(f"{path}: OBJ contains no vertices")
+    if not edges:
+        raise ValueError(f"{path}: OBJ contains no face or line edges")
+
+    bounds = list(zip(*source_vertices))
+    center = tuple((min(axis) + max(axis)) * 0.5 for axis in bounds)
+    centered = [
+        (x - center[0], -(y - center[1]), z - center[2])
+        for x, y, z in source_vertices
+    ]
+    radius = max(math.sqrt(x * x + y * y + z * z) for x, y, z in centered)
+    if radius == 0:
+        raise ValueError(f"{path}: OBJ has zero spatial extent")
+
+    scale = target_radius / radius
+    vertices = [
+        (round(x * scale), round(y * scale), round(z * scale))
+        for x, y, z in centered
+    ]
+    if len(set(vertices)) != len(vertices):
+        raise ValueError(f"{path}: signed-byte quantization merged two vertices")
+
+    final_edges = sorted(edges)
+    return vertices, final_edges
+
+
 def make_models() -> dict[str, tuple[list[tuple[int, int, int]], list[tuple[int, int]]]]:
     cube_v = [
         (-32, -32, -32), (32, -32, -32), (32, 32, -32), (-32, 32, -32),
@@ -234,10 +299,18 @@ def make_models() -> dict[str, tuple[list[tuple[int, int, int]], list[tuple[int,
         (12, 13),
     ]
 
+    statue_v, statue_e = load_obj_wireframe(
+        Path(__file__).resolve().parents[1] / "assets/models/statue.obj",
+        target_radius=54.0,
+    )
+    assert len(statue_v) == 21
+    assert len(statue_e) == 40
+
     return {
         "cube": (cube_v, cube_e),
         "icosa": (icosa_v, icosa_e),
         "raptor": (raptor_v, raptor_e),
+        "statue": (statue_v, statue_e),
     }
 
 

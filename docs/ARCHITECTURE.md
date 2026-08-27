@@ -20,7 +20,7 @@ The release ROM is headerless. Its internal title, reset vector, complement/chec
 
 - Initializes the PPU in Mode 0.
 - Uploads the static UI, tilemaps, font, and palettes.
-- Copies the sine table and three model structures into shared Game Pak RAM.
+- Copies the sine table and four model structures into shared Game Pak RAM.
 - Polls the controller and publishes a compact parameter block.
 - Reclaims the Game Pak buses after `STOP`.
 - Uploads the completed native GSU framebuffer into a hidden VRAM character bank.
@@ -50,7 +50,7 @@ No projected animation frames are stored in ROM.
 | `$0006` | `$70:0006` | Render flags |
 | `$0008` | `$70:0008` | GSU-completed-frame counter |
 | `$0020–01bf` | `$70:0020–01bf` | Renderer temporaries/projected streams |
-| `$0400–061b` | `$70:0400–061b` | Sine LUT and model structures |
+| `$0400–06c1` | `$70:0400–06c1` | Sine LUT and four model structures |
 | `$2000–340f` | `$70:2000–340f` | 160×128 2bpp framebuffer + guard tile |
 
 The Super FX framebuffer is tiled in **column-major** order. For a 128-pixel-high 2bpp screen, each 8-pixel column occupies 16 tiles × 16 bytes = 256 contiguous bytes. The PPU tilemap compensates with:

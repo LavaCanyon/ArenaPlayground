@@ -79,6 +79,10 @@ GSU_Entry:
     g_cmp R0, R1
     g_beq @select_raptor
     g_nop
+    g_ibt R1, 3
+    g_cmp R0, R1
+    g_beq @select_statue
+    g_nop
 @select_cube:
     g_iwt R8, model_cube_data
     g_bra @model_selected
@@ -89,6 +93,10 @@ GSU_Entry:
     g_nop
 @select_raptor:
     g_iwt R8, model_raptor_data
+    g_bra @model_selected
+    g_nop
+@select_statue:
+    g_iwt R8, model_statue_data
 @model_selected:
 
     ; Header: unsigned vertex count, unsigned edge count, then 4-byte vertices.

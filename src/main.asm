@@ -308,13 +308,13 @@ ROM_Frame:
     sta joy_previous
     inc frame_counter
 
-    ; Shoulder buttons select one of the three actual GSU model structures.
+    ; Shoulder buttons select one of the four actual GSU model structures.
     lda joy_pressed
     and #JOY_R
     beq @not_next_model
     lda model_id
     inc a
-    cmp #3
+    cmp #4
     bcc :+
     lda #0
 :   sta model_id
@@ -324,7 +324,7 @@ ROM_Frame:
     beq @not_previous_model
     lda model_id
     bne :+
-    lda #3
+    lda #4
 :   dec a
     sta model_id
 @not_previous_model:

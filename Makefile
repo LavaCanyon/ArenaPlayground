@@ -2,7 +2,7 @@ ROM             := release/superfx-vector-lab.sfc
 BUILD_DIR       := build
 GEN_DIR         := generated
 SRC             := src/main.asm src/gsu.asm src/gsu_asm.inc src/hardware.inc src/assets.asm
-ASSET_INPUTS    := scripts/generate_assets.py
+ASSET_INPUTS    := scripts/generate_assets.py $(wildcard assets/models/*.obj)
 ASSET_MANIFEST  := $(GEN_DIR)/manifest.json
 
 TOOLS_DIR       := .tools/cc65
@@ -22,9 +22,7 @@ all: $(ROM)
 
 assets: $(ASSET_MANIFEST)
 
-toolchain: $(TOOLS_DIR)/bin/ca65 $(TOOLS_DIR)/bin/ld65
-
-$(TOOLS_DIR)/bin/ca65 $(TOOLS_DIR)/bin/ld65:
+toolchain:
 	./scripts/bootstrap_cc65.sh
 
 $(ASSET_MANIFEST): $(ASSET_INPUTS)
